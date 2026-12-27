@@ -3,12 +3,51 @@ services:
     image: postgres:17-alpine
     restart: unless-stopped
     environment:
-      POSTGRES_DB: version_tracker
-      POSTGRES_USER: version_tracker
-      POSTGRES_PASSWORD: version_tracker
+      POSTGRES_DB: ${POSTGRES_DB:-version_tracker}
+      POSTGRES_USER: ${POSTGRES_USER:-version_tracker}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-version_tracker}
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-version_tracker} -d ${POSTGRES_DB:-version_tracker}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    init: true
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      CORS_ORIGIN: http://localhost:3000
+      DATABASE_URL: postgresql://${POSTGRES_USER:-version_tracker}:${POSTGRES_PASSWORD:-version_tracker}@postgres:5432/${POSTGRES_DB:-version_tracker}?schema=public
+      JWT_SECRET: ${JWT_SECRET:-local-dev-jwt-secret-change-before-deployment}
+      CREDENTIAL_ENCRYPTION_KEY: ${CREDENTIAL_ENCRYPTION_KEY:-MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@localhost}
+      ADMIN_NAME: ${ADMIN_NAME:-Administrator}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-ChangeMeNow2026!}
+    ports:
+      - "3000:3000"
+    volumes:
+      - type: bind
+        source: ${HOME}/.kube
+        target: /home/node/.kube
+        read_only: true
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
 volumes:
   postgres_data:

@@ -2,7 +2,27 @@
 
 NestJS, PostgreSQL, and a built-in browser UI for read-only version discovery across any number of Kubernetes environments.
 
-## Start
+## Run the full app with Docker Compose
+
+Start Docker Desktop, then run:
+
+```bash
+docker compose up --build -d
+```
+
+The first start builds the app image, waits for PostgreSQL, applies Prisma migrations, creates the initial administrator, and starts the web app. Open <http://localhost:3000/> and sign in with `admin@localhost` / `ChangeMeNow2026!`. These built-in values are for local development only; set `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `JWT_SECRET`, and `CREDENTIAL_ENCRYPTION_KEY` in a local `.env` file before using real data. Generate the encryption key with `openssl rand -base64 32`.
+
+Useful commands:
+
+```bash
+docker compose logs -f app     # follow app startup and errors
+docker compose down            # stop containers; keep database data
+docker compose down -v         # stop and delete the database volume and all stored data
+```
+
+The host `~/.kube` directory is mounted read-only into the app container at `/home/node/.kube`. A kubeconfig context must have an API endpoint reachable from Docker. For a local kind cluster, `localhost` in the kubeconfig may need to be changed to a Docker-reachable host address; SSH connection mode is another option. Kubeconfig exec authentication plugins also need their provider CLI inside the app container, so use a remote SSH host that already has the CLI when that applies.
+
+## Run locally for development
 
 ```bash
 cp .env.example .env
