@@ -1,0 +1,222 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMIN
+  VIEWER
+}
+
+enum EnvironmentType {
+  DEV
+  TEST
+  PROD
+}
+
+enum Category {
+  CORE
+  OBSERVABILITY
+  APPLICATIONS
+}
+
+enum RunStatus {
+  RUNNING
+  SUCCEEDED
+  FAILED
+}
+
+enum ConnectionMode {
+  SSH_PASSWORD
+  SSH_PRIVATE_KEY
+  SSH_AGENT
+  LOCAL_KUBECONFIG
+  KUBECONFIG_CONTENT
+  DIRECT_API_TOKEN
+  DIRECT_API_CERT
+  IN_CLUSTER
+}
+
+model User {
+  id           String      @id @default(cuid())
+  name         String
+  email        String      @unique
+  passwordHash String
+  role         Role        @default(VIEWER)
+  accessRoleId String?
+  accessRole   AccessRole? @relation(fields: [accessRoleId], references: [id], onDelete: SetNull)
+  isSuperAdmin Boolean     @default(false)
+  isActive     Boolean     @default(true)
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+  auditEvents  AuditEvent[]
+
+  @@index([accessRoleId])
+}
+
+model AccessRole {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  description String?
+  permissions String[] @default([])
+  isSystem    Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  users       User[]
+}
+
+model AuditEvent {
+  id         String   @id @default(cuid())
+  actorId    String?
+  actorName  String
+  action     String
+  targetType String
+  targetId   String?
+  targetName String?
+  details    Json?
+  createdAt  DateTime @default(now())
+  actor      User?    @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([createdAt])
+  @@index([targetType, targetId])
+}
+
+model Environment {
+  id                 String             @id @default(cuid())
+  name               String             @unique
+  type               EnvironmentType
+  connectionMode     ConnectionMode     @default(SSH_PASSWORD)
+  host               String?
+  port               Int                @default(22)
+  username           String?
+  secretEncrypted    String?
+  connectionSecretEncrypted String?
+  apiServer          String?
+  caCertificate      String?
+  hostKeyFingerprint String?
+  kubeconfigPath     String             @default("~/.kube/config")
+  kubeContext        String?
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+  deletedAt          DateTime?
+  namespaceRules     NamespaceRule[]
+  runs               CollectionRun[]
+  components         Component[]
+  componentHistory   ComponentHistory[]
+  namespaces         Namespace[]
+}
+
+model NamespaceRule {
+  id            String      @id @default(cuid())
+  environmentId String
+  category      Category
+  pattern       String
+  appName       String?
+  environment   Environment @relation(fields: [environmentId], references: [id], onDelete: Cascade)
+
+  @@unique([environmentId, category, pattern])
+}
+
+model CollectionRun {
+  id                String             @id @default(cuid())
+  environmentId     String
+  startedAt         DateTime           @default(now())
+  finishedAt        DateTime?
+  status            RunStatus          @default(RUNNING)
+  error             String?
+  kubernetesVersion String?
+  kubectlVersion    String?
+  eksaVersion       String?
+  hostOs            String?
+  nodeCount         Int?
+  nodeSummary       Json?
+  environment       Environment        @relation(fields: [environmentId], references: [id], onDelete: Cascade)
+  componentHistory  ComponentHistory[]
+}
+
+model Component {
+  id            String      @id @default(cuid())
+  environmentId String
+  namespace     String
+  category      Category
+  app           String
+  workload      String
+  workloadKind  String
+  container     String
+  image         String
+  tag           String?
+  digest        String?
+  podCount      Int         @default(1)
+  collectedAt   DateTime    @default(now())
+  environment   Environment @relation(fields: [environmentId], references: [id], onDelete: Cascade)
+
+  @@unique([environmentId, namespace, workloadKind, workload, container])
+  @@index([environmentId, category, namespace])
+}
+
+model ComponentHistory {
+  id              String        @id @default(cuid())
+  environmentId   String
+  collectionRunId String
+  namespace       String
+  app             String
+  workload        String
+  workloadKind    String
+  container       String
+  image           String
+  tag             String?
+  digest          String?
+  podCount        Int           @default(1)
+  collectedAt     DateTime      @default(now())
+  environment     Environment   @relation(fields: [environmentId], references: [id], onDelete: Cascade)
+  collectionRun   CollectionRun @relation(fields: [collectionRunId], references: [id], onDelete: Cascade)
+
+  @@unique([collectionRunId, namespace, workloadKind, workload, container])
+  @@index([environmentId, namespace, workloadKind, workload, collectedAt])
+}
+
+model SnapshotProfile {
+  id                String    @id @default(cuid())
+  name              String    @unique
+  environmentIds    String[]  @default([])
+  namespacePatterns String[]  @default(["*"])
+  workloadPatterns  String[]  @default(["*"])
+  intervalMinutes   Int?
+  enabled           Boolean   @default(false)
+  emailRecipients   String?
+  nextRunAt         DateTime?
+  lastRunAt         DateTime?
+  lastStatus        String?
+  lastMessage       String?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+}
+
+model MailerSettings {
+  id                String   @id @default("default")
+  smtpHost          String
+  smtpPort          Int      @default(587)
+  secure            Boolean  @default(false)
+  username          String
+  passwordEncrypted String
+  fromAddress       String
+  defaultRecipients String?
+  updatedAt         DateTime @updatedAt
+}
+
+model Namespace {
+  id            String      @id @default(cuid())
+  environmentId String
+  name          String
+  category      Category
+  createdAt     DateTime?
+  collectedAt   DateTime    @default(now())
+  environment   Environment @relation(fields: [environmentId], references: [id], onDelete: Cascade)
+
+  @@unique([environmentId, name])
+  @@index([environmentId, category, name])
+}
